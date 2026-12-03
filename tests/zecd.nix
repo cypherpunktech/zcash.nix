@@ -33,6 +33,9 @@ self: _: {
         settings = {
           network = "regtest";
           rpc.user = "zec";
+          # zecd's own listener. The node's RPC is on 18232 and only the
+          # backend dials it; clients authenticate here.
+          rpc.port = 8232;
         };
       };
 
