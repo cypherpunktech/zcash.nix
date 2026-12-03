@@ -95,23 +95,58 @@ let
       version_field=${lib.escapeShellArg snapshotVersionField}
       [[ -e $cache/state ]] && exit 0
 
-      # The archive a build can actually load is the one whose db_major matches
-      # this build's state format: Zebra ignores any other and syncs from
-      # genesis with no error. Refuse to start in that case instead of
-      # downloading hundreds of GB that will be discarded. Without a major file
-      # (zakura's manifest names its own version), keep the version/role match.
+      # The archive a build can actually load is the one whose db_major equals
+      # the number this build was compiled with. Zebra ignores any other archive
+      # and syncs from genesis without an error. So a major that cannot be read
+      # is not the same as no major at all: when a major file was passed it must
+      # be readable, non-empty and numeric, or the restore stops before any
+      # download. Only a node whose snapshots carry no major file (zakura) takes
+      # the version/role path.
       major=
-      if [[ -n $major_file && -r $major_file ]]; then
+      if [[ -n $major_file ]]; then
+        if [[ ! -r $major_file ]]; then
+          echo "snapshot restore: database-format-version file '$major_file' is not readable; refusing to download an archive whose db_major cannot be checked." >&2
+          exit 1
+        fi
         major=$(cat "$major_file")
+        if [[ ! $major =~ ^[0-9]+$ ]]; then
+          echo "snapshot restore: database-format-version file '$major_file' contains ''${major}', which is not a numeric major; refusing to download." >&2
+          exit 1
+        fi
       fi
 
-      entry=$(curl -fsSL --retry 5 --retry-connrefused "$manifest" |
-        jq -ce --arg v "$version" --arg vf "$version_field" --arg m "$major" '
-          (map(select($m == "" or ((.db_major // "") | tostring) == $m))) as $ok
-          | ($ok | map(select(.[$vf] == $v)) + map(select(.roles // [] | index("latest")))) as $preferred
-          | ($preferred[0] // $ok[0])')
+      # Fetch, parse and select are three different failures. Keep them apart,
+      # and never fall through to the download on any of them: `jq -e` returns
+      # non-zero for "no match" as well, so a failed assignment under
+      # `set -e` would end the script before the operator saw why.
+      if ! manifest_json=$(curl -fsSL --retry 5 --retry-connrefused "$manifest"); then
+        echo "snapshot restore: could not fetch manifest '$manifest'; nothing was downloaded." >&2
+        exit 1
+      fi
+      if ! jq -e 'type == "array"' <<<"$manifest_json" >/dev/null 2>&1; then
+        echo "snapshot restore: '$manifest' did not return a JSON array; nothing was downloaded." >&2
+        exit 1
+      fi
+
+      # Selection. A verified major restricts the pool to entries this build
+      # can load, and there the first compatible entry is a safe last resort
+      # (every entry in the pool already matches). Without a major (zakura),
+      # the old rule stands: exact version, then the `latest` role, and nothing
+      # else -- an arbitrary entry is an archive that build may not load.
+      entry=$(jq -c --arg v "$version" --arg vf "$version_field" --arg m "$major" '
+        (if $m == "" then . else map(select(((.db_major // "") | tostring) == $m)) end) as $pool
+        | ($pool | map(select(.[$vf] == $v))) as $exact
+        | ($pool | map(select((.roles // []) | index("latest")))) as $latest
+        | ($exact[0] // $latest[0] // (if $m == "" then null else $pool[0] end))
+      ' <<<"$manifest_json")
+
       if [[ -z $entry || $entry == null ]]; then
-        echo "no snapshot in $manifest is compatible with ${name} $version (db major ''${major:-unknown}); refusing to download an archive Zebra would ignore and then sync from genesis. Set snapshot.enable = false, or snapshot.manifest to a compatible manifest." >&2
+        seen=$(jq -r '[.[] | ((.db_major // "none") | tostring)] | unique | join(", ")' <<<"$manifest_json")
+        if [[ -n $major ]]; then
+          echo "snapshot restore: no entry in '$manifest' has db_major ''${major}; the manifest lists db_major: ''${seen:-none}. Refusing to download an archive Zebra would ignore and then sync from genesis. Point snapshot.manifest at a manifest with ''${major}, or set snapshot.enable = false." >&2
+        else
+          echo "snapshot restore: no entry in '$manifest' matches ${name} ''${version} and none carries the 'latest' role; the manifest lists db_major: ''${seen:-none}. Refusing to guess an archive this build may not load." >&2
+        fi
         exit 1
       fi
       field() { jq -r ".$1" <<<"$entry"; }
