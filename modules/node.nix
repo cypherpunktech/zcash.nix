@@ -110,7 +110,7 @@ let
         fi
         major=$(cat "$major_file")
         if [[ ! $major =~ ^[0-9]+$ ]]; then
-          echo "snapshot restore: database-format-version file '$major_file' contains ''${major}', which is not a numeric major; refusing to download." >&2
+          echo "snapshot restore: database-format-version file '$major_file' contains '$major', which is not a numeric major; refusing to download." >&2
           exit 1
         fi
       fi
