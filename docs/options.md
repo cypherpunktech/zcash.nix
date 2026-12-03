@@ -1277,9 +1277,8 @@ true
 URL of the snapshot manifest: a JSON array of entries with
 ` url `, ` filename `, ` sha256 `, ` size_bytes `, ` height `,
 ` zakura_version ` and ` roles `\. The entry written by this
-instance’s own version is preferred, since a database of another
-major format is rejected and resynced from genesis; failing
-that, the one marked ` latest `\.
+instance’s own version is preferred; failing that, the one
+marked ` latest `\.
 
 
 
@@ -1726,6 +1725,73 @@ TOML value
 }
 
 ```
+
+*Declared by:*
+ - [modules/zebra/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zebra/default.nix)
+
+
+
+## services\.zcash\.zebra\.\<name>\.snapshot\.enable
+
+
+
+Whether to enable restoring a published chain-state snapshot when the state directory
+has none, instead of syncing from genesis\. A node restored this way
+trusts the publisher for the history the snapshot contains; one
+synced from the network validates it\. The archive is downloaded
+beside the state before it is unpacked, so the disk needs room for
+both once\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+false
+```
+
+
+
+*Example:*
+
+```nix
+true
+```
+
+*Declared by:*
+ - [modules/zebra/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zebra/default.nix)
+
+
+
+## services\.zcash\.zebra\.\<name>\.snapshot\.manifest
+
+
+
+URL of the snapshot manifest: a JSON array of entries with
+` url `, ` filename `, ` sha256 `, ` size_bytes `, ` height `,
+` zebrad_version ` and ` roles `\. The entry written by this
+instance’s own version is preferred; failing that, the one
+marked ` latest `\.
+Entries also carry ` db_major `\. Only an entry whose major
+matches the state database format this build expects is
+selected — an archive from another major makes the node
+start from genesis without an error, so it is refused
+before the download rather than discovered afterwards\.
+
+
+
+*Type:*
+null or string
+
+
+
+*Default:*
+the publisher’s manifest for ` settings.network.network ` and ` settings.state.storage_mode `
 
 *Declared by:*
  - [modules/zebra/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zebra/default.nix)

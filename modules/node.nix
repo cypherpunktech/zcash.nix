@@ -34,6 +34,14 @@
   # URL (zakura: zakura.com's). null for a node nobody publishes snapshots
   # of, which then gets no snapshot option at all.
   snapshotManifests ? null,
+  # Which manifest field names the node release that wrote an archive, and an
+  # optional path inside the package to a file holding the state database
+  # major version this build expects. Zebra publishes archives cut by a
+  # standard build, and ignores an archive from another db_major at startup:
+  # it starts an empty state and syncs from genesis, without an error. So a
+  # version string alone is not a compatibility check; the major is.
+  snapshotVersionField ? "${name}_version",
+  snapshotMajorPath ? null,
 }:
 {
   config,
@@ -56,6 +64,17 @@ let
   nodeName = name;
   hardening = import ./hardening.nix;
 
+  # The two settings the snapshot lookup keys on, named once so the option
+  # default, the assertion message and the restore selection cannot disagree
+  # about what they saw.
+  networkOf = settings: lib.toLower (settings.network.network or "Mainnet");
+  storageModeOf =
+    settings:
+    let
+      mode = settings.state.storage_mode or "archive";
+    in
+    if lib.isString mode then mode else lib.head (lib.attrNames mode);
+
   # Runs in the node's own unit, so as its identity, inside its sandbox:
   # the archive can write nowhere but the state directory. Every step is
   # restartable. The download resumes, a checksum mismatch deletes it, and the
@@ -72,16 +91,68 @@ let
       zstd
     ];
     text = ''
-      manifest=$1 version=$2 cache=$3
+      manifest=$1 version=$2 cache=$3 major_file=''${4:-}
+      version_field=${lib.escapeShellArg snapshotVersionField}
       [[ -e $cache/state ]] && exit 0
 
-      entry=$(curl -fsSL --retry 5 --retry-connrefused "$manifest" |
-        jq -ce --arg v "$version" '
-          (map(select(.${name}_version == $v)) + map(select(.roles // [] | index("latest"))))[0]')
+      # The archive a build can actually load is the one whose db_major equals
+      # the number this build was compiled with. Zebra ignores any other archive
+      # and syncs from genesis without an error. So a major that cannot be read
+      # is not the same as no major at all: when a major file was passed it must
+      # be readable, non-empty and numeric, or the restore stops before any
+      # download. Only a node whose snapshots carry no major file (zakura) takes
+      # the version/role path.
+      major=
+      if [[ -n $major_file ]]; then
+        if [[ ! -r $major_file ]]; then
+          echo "snapshot restore: database-format-version file '$major_file' is not readable; refusing to download an archive whose db_major cannot be checked." >&2
+          exit 1
+        fi
+        major=$(cat "$major_file")
+        if [[ ! $major =~ ^[0-9]+$ ]]; then
+          echo "snapshot restore: database-format-version file '$major_file' contains '$major', which is not a numeric major; refusing to download." >&2
+          exit 1
+        fi
+      fi
+
+      # Fetch, parse and select are three different failures. Keep them apart,
+      # and never fall through to the download on any of them: `jq -e` returns
+      # non-zero for "no match" as well, so a failed assignment under
+      # `set -e` would end the script before the operator saw why.
+      if ! manifest_json=$(curl -fsSL --retry 5 --retry-connrefused "$manifest"); then
+        echo "snapshot restore: could not fetch manifest '$manifest'; nothing was downloaded." >&2
+        exit 1
+      fi
+      if ! jq -e 'type == "array"' <<<"$manifest_json" >/dev/null 2>&1; then
+        echo "snapshot restore: '$manifest' did not return a JSON array; nothing was downloaded." >&2
+        exit 1
+      fi
+
+      # Selection. A verified major restricts the pool to entries this build
+      # can load, and there the first compatible entry is a safe last resort
+      # (every entry in the pool already matches). Without a major (zakura),
+      # the old rule stands: exact version, then the `latest` role, and nothing
+      # else -- an arbitrary entry is an archive that build may not load.
+      entry=$(jq -c --arg v "$version" --arg vf "$version_field" --arg m "$major" '
+        (if $m == "" then . else map(select(((.db_major // "") | tostring) == $m)) end) as $pool
+        | ($pool | map(select(.[$vf] == $v))) as $exact
+        | ($pool | map(select((.roles // []) | index("latest")))) as $latest
+        | ($exact[0] // $latest[0] // (if $m == "" then null else $pool[0] end))
+      ' <<<"$manifest_json")
+
+      if [[ -z $entry || $entry == null ]]; then
+        seen=$(jq -r '[.[] | ((.db_major // "none") | tostring)] | unique | join(", ")' <<<"$manifest_json")
+        if [[ -n $major ]]; then
+          echo "snapshot restore: no entry in '$manifest' has db_major ''${major}; the manifest lists db_major: ''${seen:-none}. Refusing to download an archive Zebra would ignore and then sync from genesis. Point snapshot.manifest at a manifest with ''${major}, or set snapshot.enable = false." >&2
+        else
+          echo "snapshot restore: no entry in '$manifest' matches ${name} ''${version} and none carries the 'latest' role; the manifest lists db_major: ''${seen:-none}. Refusing to guess an archive this build may not load." >&2
+        fi
+        exit 1
+      fi
       field() { jq -r ".$1" <<<"$entry"; }
       file=$(field filename)
       [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || { echo "refusing snapshot filename '$file'" >&2; exit 1; }
-      echo "restoring $file: height $(field height), written by ${name} $(field ${name}_version)"
+      echo "restoring $file: height $(field height), written by ${name} $(field "$version_field")"
 
       dl=$cache/snapshot
       mkdir -p "$dl"
@@ -136,13 +207,9 @@ let
     { name, config, ... }:
     let
       stateDir = "/var/lib/${nodeName}-${name}";
-      network = lib.toLower (config.settings.network.network or "Mainnet");
+      network = networkOf config.settings;
       # A string ("pruned"), or a table keyed by the mode ({ pruned = {..}; }).
-      storageMode =
-        let
-          mode = config.settings.state.storage_mode or "archive";
-        in
-        if lib.isString mode then mode else lib.head (lib.attrNames mode);
+      storageMode = storageModeOf config.settings;
     in
     {
       options =
@@ -219,10 +286,17 @@ let
               description = ''
                 URL of the snapshot manifest: a JSON array of entries with
                 `url`, `filename`, `sha256`, `size_bytes`, `height`,
-                `${nodeName}_version` and `roles`. The entry written by this
-                instance's own version is preferred, since a database of another
-                major format is rejected and resynced from genesis; failing
-                that, the one marked `latest`.
+                `${snapshotVersionField}` and `roles`. The entry written by this
+                instance's own version is preferred; failing that, the one
+                marked `latest`.${
+                  lib.optionalString (snapshotMajorPath != null) ''
+
+                    Entries also carry `db_major`. Only an entry whose major
+                    matches the state database format this build expects is
+                    selected — an archive from another major makes the node
+                    start from genesis without an error, so it is refused
+                    before the download rather than discovered afterwards.''
+                }
               '';
             };
           };
@@ -282,7 +356,7 @@ in
         }
         {
           assertion = (cfg.snapshot.enable or false) -> cfg.snapshot.manifest != null;
-          message = "services.zcash.${name}.${instanceName}.snapshot: nothing is published for this network and storage mode; set snapshot.manifest.";
+          message = "services.zcash.${name}.${instanceName}.snapshot is enabled, but no manifest is published for network '${networkOf cfg.settings}' and storage mode '${storageModeOf cfg.settings}'; set snapshot.manifest.";
         }
       ]) instances
     );
@@ -360,12 +434,15 @@ in
                 if cfg.snapshot.enable or false then
                   pkgs.writeShellScript "${name}-${instanceName}-start" ''
                     ${
-                      lib.escapeShellArgs [
-                        (lib.getExe restoreSnapshot)
-                        cfg.snapshot.manifest
-                        cfg.package.version
-                        cfg.settings.state.cache_dir
-                      ]
+                      lib.escapeShellArgs (
+                        [
+                          (lib.getExe restoreSnapshot)
+                          cfg.snapshot.manifest
+                          cfg.package.version
+                          cfg.settings.state.cache_dir
+                        ]
+                        ++ lib.optional (snapshotMajorPath != null) "${cfg.package}${snapshotMajorPath}"
+                      )
                     } && exec ${node}
                   ''
                 else
