@@ -1821,6 +1821,326 @@ positive integer, meaning >0
 
 
 
+## services\.zcash\.zecd\.enable
+
+
+
+Whether to enable zecd, a Bitcoin-Core-style Zcash wallet RPC server\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+false
+```
+
+
+
+*Example:*
+
+```nix
+true
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.package
+
+
+
+The zecd package to run\. Defaults to this flake’s build where its
+` meta.platforms ` includes the system; elsewhere set a package for that
+system explicitly\.
+
+
+
+*Type:*
+null or package
+
+
+
+*Default:*
+` zcash-nix.packages.${system}.zecd ` on systems this flake builds it for
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.ageIdentityFile
+
+
+
+The age identity that decrypts the wallet seed in ` keys.toml `\. Without it
+the wallet can hold watch-only data but cannot spend\.
+
+A path outside the Nix store, readable by root: systemd hands the
+service its own private copy, so the file’s owner and mode do not
+matter and it never touches the store or the unit file\.
+
+
+
+*Type:*
+null or string
+
+
+
+*Default:*
+
+```nix
+null
+```
+
+
+
+*Example:*
+
+```nix
+"/run/secrets/lightwalletd-tls.key"
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.autoUnlock
+
+
+
+Decrypt the wallet seed at startup so unattended sends work\.
+
+This keeps spending authority resident in memory for the life of the
+daemon: a process that can read zecd’s memory can move funds without any
+further secret\. Leave it off unless unattended sending is the point, and
+then treat the host as holding the keys it does\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+false
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.datadir
+
+
+
+zecd’s data directory: the wallet, ` keys.toml ` and the daemon’s files\.
+Must already contain an initialised wallet — see the commands in the
+header of this module\. The service starts a wallet; it does not create
+one\.
+
+
+
+*Type:*
+string
+
+
+
+*Default:*
+
+```nix
+"/var/lib/zecd"
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.extraArgs
+
+
+
+Further command-line arguments, appended verbatim\.
+
+
+
+*Type:*
+list of string
+
+
+
+*Default:*
+
+```nix
+[ ]
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.node
+
+
+
+Unit name of the zebra or zakura instance on this host that this wallet
+follows, ` <node>-<instance> `\. The wallet then starts after the node’s RPC
+answers, restarts when the node does, and authenticates with the node’s
+cookie, which systemd hands over as a credential so the two keep
+separate users\. The instance’s ` settings.rpc.listen_addr ` is written as
+` [backend] server = "zebra://<that address>" `; zecd’s built-in
+` 127.0.0.1:8234 ` is not assumed\. An instance without a ` listen_addr `
+fails evaluation rather than pointing the wallet at nothing\.
+
+
+
+*Type:*
+null or string
+
+
+
+*Default:*
+
+```nix
+null
+```
+
+
+
+*Example:*
+
+```nix
+"zebra-mainnet"
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.rpcPasswordFile
+
+
+
+A file holding the password RPC clients authenticate with\. zecd also
+accepts a cookie instead of a password, but a fixed password is what a
+payment processor rotates and stores\.
+
+A path outside the Nix store, readable by root: systemd hands the
+service its own private copy, so the file’s owner and mode do not
+matter and it never touches the store or the unit file\.
+
+
+
+*Type:*
+null or string
+
+
+
+*Default:*
+
+```nix
+null
+```
+
+
+
+*Example:*
+
+```nix
+"/run/secrets/lightwalletd-tls.key"
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.settings
+
+
+
+Contents of ` zecd.toml `, as a Nix attribute set\. ` zecd example-config `
+prints the annotated reference for the pinned release\.
+
+The module sets ` datadir `, ` rpc.bind ` (loopback only), ` rpc.password_file `,
+` keys.age_identity `, ` keys.auto_unlock `, and — when ` node ` is set —
+` zebra.rpc_cookie `\. Those values cannot be overridden from here\.
+
+
+
+*Type:*
+TOML value
+
+
+
+*Default:*
+
+```nix
+{ }
+```
+
+
+
+*Example:*
+
+````nix
+{
+  network = "main";
+  # zebrad ships with RPC disabled; give it this port (next to its P2P
+  # port) and the default `server = "zebra"` resolves to it.
+  backend.server = "zebra://127.0.0.1:8234";
+  rpc.port = 8232;
+}
+
+````
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
+## services\.zcash\.zecd\.user
+
+
+
+Run as this static system user (created if needed) instead of an
+allocated ` DynamicUser `\. Set it when another service must read this
+one’s state directory, and give both the same user; otherwise leave
+it, an allocated identity is strictly more isolated\.
+
+
+
+*Type:*
+null or string
+
+
+
+*Default:*
+
+```nix
+null
+```
+
+*Declared by:*
+ - [modules/zecd/default\.nix](https://github.com/cypherpunktech/zcash.nix/blob/main/modules/zecd/default.nix)
+
+
+
 ## services\.zcash\.zinder
 
 
