@@ -1947,9 +1947,14 @@ false
 
 
 zecd’s data directory: the wallet, ` keys.toml ` and the daemon’s files\.
-Must already contain an initialised wallet — see the commands in the
+Must already contain an initialised wallet — see the example in the
 header of this module\. The service starts a wallet; it does not create
 one\.
+
+Only the default (` /var/lib/zecd `) is supported: the unit’s
+` StateDirectory `, its ownership and the hardening sandbox are built
+around it\. A path outside it would be read-only to the service, so this
+is an assertion rather than a silent failure at first write\.
 
 
 

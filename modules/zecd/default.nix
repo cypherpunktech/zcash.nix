@@ -7,10 +7,44 @@
 # to an age identity. Creating it, writing the mnemonic down, and confirming the
 # backup are irreversible, key-bearing operations; a module that ran `zecd init`
 # on first boot would produce a wallet nobody backed up and call it convenience.
-# Initialise the wallet yourself, as the service's user, before enabling this:
+# Initialise the wallet yourself, with the same network, backend and identity the
+# unit will use. A static service user makes that a directory you can own:
 #
-#   zecd --datadir /var/lib/zecd init --wallet default
+#   services.zcash.zecd = {
+#     enable = true;
+#     user = "wallet";
+#     node = "zebra-mainnet";
+#     rpcPasswordFile = "/run/secrets/zecd-rpc";
+#     ageIdentityFile = "/run/secrets/zecd-age";
+#     settings = { network = "main"; rpc.user = "zec"; };
+#   };
 #
+# Then, with the node running and a bootstrap config that carries what the
+# daemon will read from its own generated config and credentials:
+#
+#   install -d -o wallet -g wallet -m 0700 /var/lib/zecd
+#   age-keygen -o /run/secrets/zecd-age
+#   cat > /var/lib/zecd/init.toml <<'EOF'
+#   network = "main"
+#   datadir = "/var/lib/zecd"
+#   [backend]
+#   server = "zebra://127.0.0.1:8234"
+#   [zebra]
+#   rpc_cookie = "/var/lib/zebra-mainnet/.cookie"
+#   [keys]
+#   age_identity = "/run/secrets/zecd-age"
+#   [rpc]
+#   port = 8232
+#   user = "zec"
+#   EOF
+#   sudo -u wallet zecd --conf /var/lib/zecd/init.toml init --restore --wallet default
+#
+# The unit's own config is generated, and points at the LoadCredential copies of
+# the password, the age identity and the node cookie; the bootstrap file only
+# has to agree with it about network, backend and identity. DynamicUser has no
+# user to `sudo -u`, so set `user` for the one-time initialisation or run the
+# commands through `systemd-run` as that dynamic identity. The module never
+# creates the seed.
 # The daemon needs the age identity to decrypt that seed and the RPC password
 # clients authenticate with. Both are handed over by LoadCredential: a string
 # path outside the store, copied by systemd into /run/credentials/zecd.service/
@@ -113,9 +147,14 @@ in
       default = stateDir;
       description = ''
         zecd's data directory: the wallet, `keys.toml` and the daemon's files.
-        Must already contain an initialised wallet — see the commands in the
+        Must already contain an initialised wallet — see the example in the
         header of this module. The service starts a wallet; it does not create
         one.
+
+        Only the default (`/var/lib/zecd`) is supported: the unit's
+        `StateDirectory`, its ownership and the hardening sandbox are built
+        around it. A path outside it would be read-only to the service, so this
+        is an assertion rather than a silent failure at first write.
       '';
     };
 
@@ -199,6 +238,14 @@ in
       {
         assertion = cfg.node != null || (cfg.settings.backend.server or "") != "";
         message = "services.zcash.zecd: neither node nor settings.backend.server is set, so zecd would fall back to its 127.0.0.1:8234 default. This module does not assume that address; set node to a zebra/zakura unit or set settings.backend.server.";
+      }
+      {
+        assertion = cfg.datadir == stateDir;
+        message = "services.zcash.zecd.datadir is '${cfg.datadir}', but only ${stateDir} is supported: the unit's StateDirectory, its ownership and the hardening sandbox are built around it. Leave datadir unset or set it to ${stateDir}.";
+      }
+      {
+        assertion = (cfg.settings.rpc.user or "") != "";
+        message = "services.zcash.zecd: settings.rpc.user is '${cfg.settings.rpc.user or ""}'. zecd only enables password authentication when both user and password are set, so an empty user would silently leave the RPC on cookie auth even though rpcPasswordFile is set. Set a non-empty settings.rpc.user (for example \"zec\").";
       }
       {
         assertion = cfg.rpcPasswordFile != null;
