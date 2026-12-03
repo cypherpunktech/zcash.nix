@@ -34,6 +34,14 @@
   # URL (zakura: zakura.com's). null for a node nobody publishes snapshots
   # of, which then gets no snapshot option at all.
   snapshotManifests ? null,
+  # Which manifest field names the node release that wrote an archive, and an
+  # optional path inside the package to a file holding the state database
+  # major version this build expects. Zebra publishes archives cut by a
+  # standard build, and ignores an archive from another db_major at startup:
+  # it starts an empty state and syncs from genesis, without an error. So a
+  # version string alone is not a compatibility check; the major is.
+  snapshotVersionField ? "${name}_version",
+  snapshotMajorPath ? null,
 }:
 {
   config,
@@ -56,6 +64,17 @@ let
   nodeName = name;
   hardening = import ./hardening.nix;
 
+  # The two settings the snapshot lookup keys on, named once so the option
+  # default, the assertion message and the restore selection cannot disagree
+  # about what they saw.
+  networkOf = settings: lib.toLower (settings.network.network or "Mainnet");
+  storageModeOf =
+    settings:
+    let
+      mode = settings.state.storage_mode or "archive";
+    in
+    if lib.isString mode then mode else lib.head (lib.attrNames mode);
+
   # Runs in the node's own unit, so as its identity, inside its sandbox:
   # the archive can write nowhere but the state directory. Every step is
   # restartable. The download resumes, a checksum mismatch deletes it, and the
@@ -72,16 +91,33 @@ let
       zstd
     ];
     text = ''
-      manifest=$1 version=$2 cache=$3
+      manifest=$1 version=$2 cache=$3 major_file=''${4:-}
+      version_field=${lib.escapeShellArg snapshotVersionField}
       [[ -e $cache/state ]] && exit 0
 
+      # The archive a build can actually load is the one whose db_major matches
+      # this build's state format: Zebra ignores any other and syncs from
+      # genesis with no error. Refuse to start in that case instead of
+      # downloading hundreds of GB that will be discarded. Without a major file
+      # (zakura's manifest names its own version), keep the version/role match.
+      major=
+      if [[ -n $major_file && -r $major_file ]]; then
+        major=$(cat "$major_file")
+      fi
+
       entry=$(curl -fsSL --retry 5 --retry-connrefused "$manifest" |
-        jq -ce --arg v "$version" '
-          (map(select(.${name}_version == $v)) + map(select(.roles // [] | index("latest"))))[0]')
+        jq -ce --arg v "$version" --arg vf "$version_field" --arg m "$major" '
+          (map(select($m == "" or ((.db_major // "") | tostring) == $m))) as $ok
+          | ($ok | map(select(.[$vf] == $v)) + map(select(.roles // [] | index("latest")))) as $preferred
+          | ($preferred[0] // $ok[0])')
+      if [[ -z $entry || $entry == null ]]; then
+        echo "no snapshot in $manifest is compatible with ${name} $version (db major ''${major:-unknown}); refusing to download an archive Zebra would ignore and then sync from genesis. Set snapshot.enable = false, or snapshot.manifest to a compatible manifest." >&2
+        exit 1
+      fi
       field() { jq -r ".$1" <<<"$entry"; }
       file=$(field filename)
       [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || { echo "refusing snapshot filename '$file'" >&2; exit 1; }
-      echo "restoring $file: height $(field height), written by ${name} $(field ${name}_version)"
+      echo "restoring $file: height $(field height), written by ${name} $(field "$version_field")"
 
       dl=$cache/snapshot
       mkdir -p "$dl"
@@ -136,13 +172,9 @@ let
     { name, config, ... }:
     let
       stateDir = "/var/lib/${nodeName}-${name}";
-      network = lib.toLower (config.settings.network.network or "Mainnet");
+      network = networkOf config.settings;
       # A string ("pruned"), or a table keyed by the mode ({ pruned = {..}; }).
-      storageMode =
-        let
-          mode = config.settings.state.storage_mode or "archive";
-        in
-        if lib.isString mode then mode else lib.head (lib.attrNames mode);
+      storageMode = storageModeOf config.settings;
     in
     {
       options =
@@ -219,10 +251,17 @@ let
               description = ''
                 URL of the snapshot manifest: a JSON array of entries with
                 `url`, `filename`, `sha256`, `size_bytes`, `height`,
-                `${nodeName}_version` and `roles`. The entry written by this
-                instance's own version is preferred, since a database of another
-                major format is rejected and resynced from genesis; failing
-                that, the one marked `latest`.
+                `${snapshotVersionField}` and `roles`. The entry written by this
+                instance's own version is preferred; failing that, the one
+                marked `latest`.${
+                  lib.optionalString (snapshotMajorPath != null) ''
+
+                    Entries also carry `db_major`. Only an entry whose major
+                    matches the state database format this build expects is
+                    selected — an archive from another major makes the node
+                    start from genesis without an error, so it is refused
+                    before the download rather than discovered afterwards.''
+                }
               '';
             };
           };
@@ -282,7 +321,7 @@ in
         }
         {
           assertion = (cfg.snapshot.enable or false) -> cfg.snapshot.manifest != null;
-          message = "services.zcash.${name}.${instanceName}.snapshot: nothing is published for this network and storage mode; set snapshot.manifest.";
+          message = "services.zcash.${name}.${instanceName}.snapshot is enabled, but no manifest is published for network '${networkOf cfg.settings}' and storage mode '${storageModeOf cfg.settings}'; set snapshot.manifest.";
         }
       ]) instances
     );
@@ -360,12 +399,15 @@ in
                 if cfg.snapshot.enable or false then
                   pkgs.writeShellScript "${name}-${instanceName}-start" ''
                     ${
-                      lib.escapeShellArgs [
-                        (lib.getExe restoreSnapshot)
-                        cfg.snapshot.manifest
-                        cfg.package.version
-                        cfg.settings.state.cache_dir
-                      ]
+                      lib.escapeShellArgs (
+                        [
+                          (lib.getExe restoreSnapshot)
+                          cfg.snapshot.manifest
+                          cfg.package.version
+                          cfg.settings.state.cache_dir
+                        ]
+                        ++ lib.optional (snapshotMajorPath != null) "${cfg.package}${snapshotMajorPath}"
+                      )
                     } && exec ${node}
                   ''
                 else

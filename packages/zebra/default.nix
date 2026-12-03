@@ -14,11 +14,6 @@
 }:
 let
   version = "7.2.0";
-in
-rustPlatform.buildRustPackage {
-  pname = "zebra";
-  inherit version;
-
   src = fetchFromGitHub {
     owner = "ZcashFoundation";
     repo = "zebra";
@@ -28,6 +23,10 @@ rustPlatform.buildRustPackage {
     tag = "v${version}";
     hash = "sha256-CHXkqEI0bmCO8vNMdNlaKtEbkAkCWrXVin/jeNRvPOw=";
   };
+in
+rustPlatform.buildRustPackage {
+  pname = "zebra";
+  inherit src version;
 
   # cargoHash (fetchCargoVendor), not cargoLock.lockFile: the lockfiles across
   # this repo's packages carry git dependencies, which fetchCargoVendor resolves
@@ -61,6 +60,20 @@ rustPlatform.buildRustPackage {
   # real chain state, neither of which exists in the sandbox. The smoke check
   # that runs the binary is this package's actual proof.
   doCheck = false;
+
+  # The state database FORMAT major version this build expects, read from the
+  # pinned source rather than restated here. Zebra loads a published snapshot
+  # only when the archive's db_major equals this number, and the failure is
+  # silent: an archive from another major is ignored and the node syncs from
+  # genesis. modules/zebra passes this file to the restore script so the
+  # selection can refuse an incompatible archive instead of pretending.
+  postInstall = ''
+    install -d "$out/share/zebra"
+    grep -oE 'DATABASE_FORMAT_VERSION: u64 = [0-9]+' \
+      "${src}/zebra-state/src/constants.rs" \
+      | grep -oE '[0-9]+$' > "$out/share/zebra/database-format-version"
+    test -s "$out/share/zebra/database-format-version"
+  '';
 
   nativeBuildInputs = [
     protobuf
