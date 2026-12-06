@@ -26,7 +26,7 @@
   protobuf,
 }:
 let
-  version = "0.3.0-unstable-2026-12-05";
+  version = "0.3.0-unstable-2026-12-06";
 in
 rustPlatform.buildRustPackage {
   pname = "ztreamer";
@@ -35,11 +35,11 @@ rustPlatform.buildRustPackage {
   src = fetchFromGitHub {
     owner = "distractedm1nd";
     repo = "ztreamer";
-    rev = "a34da133005b99c307f9d8e3c47485bf8191cce8";
-    hash = "sha256-50OfdvEqk1CU86g4kux1XKNaD69D2eqzwelAxhvExA4=";
+    rev = "298e49ff73112bce3c3b0614d54e2a918929291f";
+    hash = "sha256-DseMDPJ4ugn5xXkMnAuIkswpCG6VWq8PRRbQPiWxc68=";
   };
 
-  cargoHash = "sha256-aUx1/Lp8+2h7Ppr89NB0Kp4uAbzgZRu1S2yE3L+H8EY=";
+  cargoHash = "sha256-W62oD629OyeTOm+HZbmyxoNaRM8BjlwyWnFZVgAY0N0=";
 
   cargoBuildFlags = [
     "-p"
