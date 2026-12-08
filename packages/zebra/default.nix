@@ -13,7 +13,7 @@
   protobuf,
 }:
 let
-  version = "7.2.0";
+  version = "7.3.0";
 in
 rustPlatform.buildRustPackage {
   pname = "zebra";
@@ -26,14 +26,14 @@ rustPlatform.buildRustPackage {
     # field's job is to say which release this is. A moved tag changes the hash
     # and fails the build loudly rather than silently building something else.
     tag = "v${version}";
-    hash = "sha256-CHXkqEI0bmCO8vNMdNlaKtEbkAkCWrXVin/jeNRvPOw=";
+    hash = "sha256-5gdfBEVzTgrbeS38Lb4Ro5EROIsrzyKr8dvuhnydiPo=";
   };
 
   # cargoHash (fetchCargoVendor), not cargoLock.lockFile: the lockfiles across
   # this repo's packages carry git dependencies, which fetchCargoVendor resolves
   # on its own where cargoLock would demand a hand-maintained outputHashes map.
   # One mechanism for all six packages.
-  cargoHash = "sha256-Kts9puGu3pCvxYu3fK6Y4GOJK9kHSXYILlvwLiAdhM4=";
+  cargoHash = "sha256-pM+cXXPADgEkuDSg7Lc+IlG63MI5cBdUIQKzXrQE/yk=";
 
   # The workspace also builds zebra-utils' developer tools. They are
   # feature-gated, useful to Zebra maintainers rather than node operators, and
