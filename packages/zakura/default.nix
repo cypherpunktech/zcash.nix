@@ -12,7 +12,7 @@
   protobuf,
 }:
 let
-  version = "1.9.2";
+  version = "1.9.3";
 in
 rustPlatform.buildRustPackage {
   pname = "zakura";
@@ -22,10 +22,10 @@ rustPlatform.buildRustPackage {
     owner = "zakura-core";
     repo = "zakura";
     tag = "v${version}";
-    hash = "sha256-W4wOwuKFjWf9U3IeIgCxLM9MbS6bOljBTL6qrg9kEIw=";
+    hash = "sha256-UxmsPWxvb83t7lNpw+RXHbS1b6d2dB7uxwURFgUuY3I=";
   };
 
-  cargoHash = "sha256-+Z++UmDbdHh/4uMk0Ea3r1D30yWt5MS3OzJBgBRkn+w=";
+  cargoHash = "sha256-SO/zD4H8W9HuiTukJvDgDjFzX6oZltrxw2Dz2Ni/nTI=";
 
   # The crate is `zakura`; the binaries it produces are zakurad and the two
   # state-repair tools, which are the operator's recovery path and belong
