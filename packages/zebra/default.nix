@@ -11,6 +11,7 @@
   rustPlatform,
   fetchFromGitHub,
   protobuf,
+  enableIndexer ? false,
 }:
 let
   version = "7.3.0";
@@ -43,19 +44,14 @@ rustPlatform.buildRustPackage {
     "zebrad"
   ];
 
-  # `indexer` is off in upstream's default build and required by zallet: it
-  # adds a spending-transaction index to the state database (the on-disk
-  # format version carries `+indexer`), which zallet's backend, compiled with
-  # the same feature, reads directly. A node without it produces a database
-  # the wallet cannot use, and services.zcash.zallet would be a lie.
+  # Zallet's direct database backend uses the spending-transaction index.
+  # The feature scans finalized blocks on open; RPC clients like lightwalletd
+  # do not need it.
   #
   # `internal-miner` is what makes Regtest usable: without it a local network
   # has no way to produce blocks except an external miner. Inert unless
   # `mining.internal_miner = true`; tests/stack.nix depends on it.
-  buildFeatures = [
-    "indexer"
-    "internal-miner"
-  ];
+  buildFeatures = lib.optional enableIndexer "indexer" ++ [ "internal-miner" ];
 
   # Zebra's suite is node integration testing: it wants live network peers and
   # real chain state, neither of which exists in the sandbox. The smoke check
@@ -73,9 +69,12 @@ rustPlatform.buildRustPackage {
   env.PROTOC = "${protobuf}/bin/protoc";
 
   passthru.smokeArgs = [ "--version" ];
+  passthru.sharesSourcePin = enableIndexer;
 
   meta = {
-    description = "Zcash Foundation's independent, consensus-compatible Zcash node";
+    description =
+      "Zcash Foundation's independent, consensus-compatible Zcash node"
+      + lib.optionalString enableIndexer " with the spending-transaction index";
     homepage = "https://zfnd.org/zebra/";
     license = with lib.licenses; [
       mit

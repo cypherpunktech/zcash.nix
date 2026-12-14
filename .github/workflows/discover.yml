@@ -15,6 +15,9 @@ on:
       packages:
         description: JSON array of package names
         value: ${{ jobs.discover.outputs.packages }}
+      source_packages:
+        description: JSON array of packages with their own source pin
+        value: ${{ jobs.discover.outputs.source_packages }}
       vmtests:
         description: JSON array of NixOS VM test names
         value: ${{ jobs.discover.outputs.vmtests }}
@@ -34,6 +37,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       packages: ${{ steps.packages.outputs.list }}
+      source_packages: ${{ steps.packages.outputs.source_list }}
       vmtests: ${{ steps.vmtests.outputs.list }}
       targets: ${{ steps.targets.outputs.list }}
       pushable: ${{ steps.pushable.outputs.ok }}
@@ -47,8 +51,12 @@ jobs:
       - id: packages
         run: |
           list=$(nix eval --json '.#packages.x86_64-linux' --apply builtins.attrNames)
+          source_list=$(nix eval --json '.#packages.x86_64-linux' --apply '
+            ps: builtins.filter (n: !((builtins.getAttr n ps).sharesSourcePin or false)) (builtins.attrNames ps)')
           echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "source_list=$source_list" >> "$GITHUB_OUTPUT"
           echo "packages: $list"
+          echo "source packages: $source_list"
 
       # Whether the run may push to the public cache at all. A gate, not a
       # filter: a store path cannot be kept out of a cache once anything that

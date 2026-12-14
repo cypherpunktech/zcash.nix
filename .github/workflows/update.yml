@@ -40,7 +40,7 @@ jobs:
       # getting their bumps.
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.discover.outputs.packages) }}
+        package: ${{ fromJSON(needs.discover.outputs.source_packages) }}
     timeout-minutes: 300
     env:
       PKG: ${{ matrix.package }}

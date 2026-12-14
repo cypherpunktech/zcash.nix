@@ -23,6 +23,7 @@ ours=$(grep -rhoE 'sha256-[A-Za-z0-9+/]{43}=' packages/ | sort -u)
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 failed=()
+declare -A checked=()
 
 for pkg in ${PACKAGES:-$(nix eval --json ".#packages.${SYSTEM}" --apply builtins.attrNames | jq -r '.[]')}; do
 	# Where a fixed output's hash sits depends on the fetcher: fetchzip's
@@ -35,6 +36,9 @@ for pkg in ${PACKAGES:-$(nix eval --json ".#packages.${SYSTEM}" --apply builtins
 		| select($x != null and ($h | index($x)) != null)
 		| "/nix/store/" + (.key | ltrimstr("/nix/store/"))')
 	for drv in $drvs; do
+		# Feature variants can share the same fetcher.
+		[ -z "${checked[$drv]:-}" ] || continue
+		checked[$drv]=1
 		name=${drv#/nix/store/*-}
 		name=${name%.drv}
 		# The output must be valid before --rebuild has anything to compare

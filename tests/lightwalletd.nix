@@ -15,11 +15,22 @@ in
   name = "zcash-lightwalletd";
 
   nodes.machine =
-    { pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [ ./fixtures/credentials.nix ];
 
       services.zcash.zebra.regtest.enable = true;
+      assertions = [
+        {
+          assertion = !lib.elem "indexer" config.services.zcash.zebra.regtest.package.buildFeatures;
+          message = "The lightwalletd test must run without Zebra's spending-transaction index.";
+        }
+      ];
 
       services.zcash.lightwalletd.main = {
         enable = true;
@@ -27,7 +38,6 @@ in
         zcashConfPath = "/var/lib/test-secrets/zcash.conf";
         tls.certFile = "/var/lib/test-secrets/tls.crt";
         tls.keyFile = "/var/lib/test-secrets/tls.key";
-        extraArgs = [ "--no-backend-check" ];
       };
 
       # The CompactTxStreamer schema, from the protocol's reference source.
@@ -40,6 +50,8 @@ in
     };
 
   testScript = ''
+    import json
+
     machine.wait_for_unit("zebra-regtest.service")
     machine.wait_for_unit("lightwalletd-main.service")
     machine.wait_until_succeeds("systemctl is-active --quiet lightwalletd-main.service", timeout=60)
@@ -61,12 +73,14 @@ in
         conf = machine.succeed("cat /run/lightwalletd-main/zcash.conf")
         assert "rpcpassword=test" in conf and "rpcport=18232" in conf, conf
 
-    with subtest("serves wallets over TLS with the configured certificate"):
+    with subtest("serves Zebra's chain info over TLS with the configured certificate"):
         out = machine.succeed(
             "grpcurl -import-path /etc/walletrpc -proto service.proto "
             "${certs.domain}:9067 cash.z.wallet.sdk.rpc.CompactTxStreamer/GetLightdInfo"
         )
-        assert '"version"' in out, out
+        info = json.loads(out)
+        assert info.get("chainName") == "test", out
+        assert info.get("zcashdSubversion", "").startswith("/Zebra:"), out
         machine.fail("grpcurl -plaintext -import-path /etc/walletrpc -proto service.proto "
                      "${certs.domain}:9067 cash.z.wallet.sdk.rpc.CompactTxStreamer/GetLightdInfo")
 
