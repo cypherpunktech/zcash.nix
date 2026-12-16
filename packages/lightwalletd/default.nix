@@ -19,7 +19,7 @@
   fetchFromGitHub,
 }:
 let
-  version = "0.6.3";
+  version = "0.7.0";
 in
 buildGoModule {
   pname = "lightwalletd";
@@ -29,10 +29,10 @@ buildGoModule {
     owner = "zcash";
     repo = "lightwalletd";
     tag = "v${version}";
-    hash = "sha256-NA0n4bKks+4BdUCmm0/wclYYbjwSg/+B5XTHnQbB1Eo=";
+    hash = "sha256-R4yP2ZlzWFtnLWmq1llnEUI+gQQoWkEwQstuzCrBnIg=";
   };
 
-  vendorHash = "sha256-nkPT+WK0sUiAtkF0PZDo71yGHLGqOxd4qvo6DZHkIbI=";
+  vendorHash = "sha256-Z55VWAQJA6WJOc5+GBfJx2cv0UdelEuCkQUmMk17/VE=";
 
   # Upstream's Makefile fills these from `git describe --tags` and friends. A
   # derivation has no git and no .git -- the source is a tarball -- so without
