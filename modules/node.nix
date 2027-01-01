@@ -26,6 +26,9 @@
   # Address families beyond IPv4/IPv6 the daemon needs (zakura: iroh watches
   # interfaces over netlink, and dies at startup without it).
   addressFamilies ? [ ],
+  # How much of /proc the daemon sees (zakura: it sizes its memory budget from
+  # /proc/meminfo, and refuses to start without it).
+  procSubset ? "pid",
   # UDP listeners beyond the TCP peer port, as addresses resolved from an
   # instance's settings (zakura: P2P v2's QUIC endpoint). openFirewall opens
   # these too; without them a v2 node only ever dials out.
@@ -302,6 +305,9 @@ in
           unitConfig.RequiresMountsFor = [ "/var/lib/${name}-${instanceName}" ];
           serviceConfig =
             service.identity cfg "${name}-${instanceName}"
+            // {
+              ProcSubset = procSubset;
+            }
             // lib.optionalAttrs (addressFamilies != [ ]) {
               RestrictAddressFamilies = hardening.RestrictAddressFamilies ++ addressFamilies;
             }

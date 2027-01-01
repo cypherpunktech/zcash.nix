@@ -9,8 +9,9 @@
 # identity key, which by default lives in ~/.zakura (ProtectHome hides it)
 # and whose network monitor opens a netlink socket (the shared address-family
 # restriction kills it at startup, silently until tests/ztreamer.nix caught
-# it in the embedded copy). Both are passed to the factory as what they are:
-# a default and an allowance, not a second module.
+# it in the embedded copy). Since 1.11.0 it also reads /proc/meminfo at startup.
+# All are passed to the factory as what they are: a default and two
+# allowances, not a second module.
 self:
 import ../node.nix {
   inherit self;
@@ -22,6 +23,7 @@ import ../node.nix {
     network.identity_dir = "${stateDir}/identity";
   };
   addressFamilies = [ "AF_NETLINK" ];
+  procSubset = "all";
   # P2P v2 is QUIC, so UDP, on its own port. Open unless the stack is pinned
   # to legacy: an unset p2p_stack follows a per-network default that upstream
   # says will change between releases (mainnet: legacy until v2 is proven),
