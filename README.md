@@ -22,6 +22,7 @@ Nix packages and NixOS modules for the [Zcash](https://z.cash) ecosystem, built 
 | **lightwalletd-rs** | Light-client backend, in Rust | `lightwalletd-rs` |
 | **zallet** | RPC wallet replacing zcashd's | `zallet` and its zebra backend |
 | **zpay** | Payments facilitator (x402, MPP) | `zpay-runtime`, `zspend-runtime` |
+| **zecd** | Audited zcashd wallet replacement: bitcoind-style RPC, direct to a local node | `zecd` |
 
 Built and run on `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`.
 
